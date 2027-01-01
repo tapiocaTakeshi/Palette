@@ -123,6 +123,16 @@ void main() {
     expect(app.manifest['name'], 'おやつ');
   });
 
+  test('prefers the reply with fewer mistakes', () async {
+    final worse = blueprint(
+      name: '二回目',
+      formulas: [formula('a', 'nothing'), formula('b', 'nothing')],
+    );
+    final generator = FakeGenerator([jsonEncode(bad), jsonEncode(worse)]);
+    final app = await builder(generator).request('おやつ');
+    expect(app.manifest['name'], 'おやつ');
+  });
+
   test('gives up when every reply is cut off', () async {
     final cut = jsonEncode(good).substring(0, 80);
     await expectLater(

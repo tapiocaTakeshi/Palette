@@ -197,6 +197,24 @@ void main() {
     expect(num.parse('${app.state['dice']}'), inInclusiveRange(1, 6));
   });
 
+  test('a function that does not exist is not shown as text', () async {
+    final (app, problems) = await run(
+      blueprint(
+        screen: [
+          {
+            'block': 'button',
+            'label': '振る',
+            'do': 'set',
+            'to': 'dice',
+            'value': 'Dice()',
+          },
+        ],
+      ),
+    );
+    expect(problems.single, contains('no function Dice'));
+    expect(parts(app, 'Button'), isEmpty);
+  });
+
   test('a timer keeps a record of itself when it ends', () async {
     final (app, problems) = await run(
       blueprint(
