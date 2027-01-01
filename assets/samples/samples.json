@@ -1,0 +1,1071 @@
+{
+ "apps": {
+  "shopping": {
+   "name": "買い物リスト",
+   "description": "買うものと値段をメモして、買ったら記録します",
+   "icon": "cart",
+   "color": "orange",
+   "components": [
+    {
+     "id": "root",
+     "component": "Column",
+     "children": [
+      "summary",
+      "form",
+      "items",
+      "empty",
+      "checkout"
+     ]
+    },
+    {
+     "id": "summary",
+     "component": "Row",
+     "children": [
+      "summary_count",
+      "summary_total"
+     ],
+     "justify": "spaceBetween",
+     "align": "center"
+    },
+    {
+     "id": "summary_count",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "あと ${/left} 点"
+      }
+     }
+    },
+    {
+     "id": "summary_total",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "## ¥${formatNumber(value: ${/total})}"
+      }
+     }
+    },
+    {
+     "id": "form",
+     "component": "Row",
+     "children": [
+      "form_name",
+      "form_price",
+      "form_add"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "form_name",
+     "component": "TextField",
+     "label": "買うもの",
+     "value": {
+      "@path": "/form/name"
+     },
+     "weight": 3
+    },
+    {
+     "id": "form_price",
+     "component": "TextField",
+     "label": "値段",
+     "value": {
+      "@path": "/form/price"
+     },
+     "variant": "number",
+     "weight": 2
+    },
+    {
+     "id": "form_add",
+     "component": "Button",
+     "accessibility": {"label": "追加"},
+     "child": "form_add_icon",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "addItem"
+      }
+     }
+    },
+    {
+     "id": "form_add_icon",
+     "component": "Icon",
+     "name": "add"
+    },
+    {
+     "id": "items",
+     "component": "Column",
+     "children": {
+      "componentId": "item",
+      "path": "/items"
+     }
+    },
+    {
+     "id": "item",
+     "component": "Row",
+     "children": [
+      "item_done",
+      "item_price",
+      "item_delete"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "item_done",
+     "component": "CheckBox",
+     "label": {
+      "@path": "name"
+     },
+     "value": {
+      "@path": "done"
+     },
+     "weight": 1
+    },
+    {
+     "id": "item_price",
+     "component": "Text",
+     "text": {
+      "@call": "formatCurrency",
+      "args": {
+       "value": {
+        "@path": "price"
+       },
+       "currency": "JPY",
+       "decimals": 0
+      }
+     }
+    },
+    {
+     "id": "item_delete",
+     "component": "Button",
+     "accessibility": {"label": "削除"},
+     "child": "item_delete_icon",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "removeItem",
+       "context": {
+        "id": {
+         "@path": "id"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "item_delete_icon",
+     "component": "Icon",
+     "name": "delete"
+    },
+    {
+     "id": "empty",
+     "component": "Text",
+     "text": {
+      "@path": "/emptyText"
+     },
+     "variant": "caption"
+    },
+    {
+     "id": "checkout",
+     "component": "Button",
+     "child": "checkout_label",
+     "variant": "primary",
+     "action": {
+      "event": {
+       "name": "checkout"
+      }
+     }
+    },
+    {
+     "id": "checkout_label",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "チェックした ${/doneCount} 点を購入"
+      }
+     }
+    }
+   ],
+   "data": {
+    "items": [
+     {
+      "id": "1",
+      "name": "牛乳",
+      "price": 240,
+      "done": true
+     },
+     {
+      "id": "2",
+      "name": "たまご",
+      "price": 298,
+      "done": false
+     },
+     {
+      "id": "3",
+      "name": "食パン",
+      "price": 180,
+      "done": false
+     }
+    ],
+    "form": {
+     "name": "",
+     "price": ""
+    }
+   },
+   "computed": {
+    "/left": "count(state.items, !it.done)",
+    "/doneCount": "count(state.items, it.done)",
+    "/total": "sum(state.items, it.price)",
+    "/emptyText": "len(state.items) == 0 ? 'リストは空です' : ''"
+   },
+   "handlers": {
+    "addItem": [
+     {
+      "if": "trim(state.form.name) == ''",
+      "then": [
+       {
+        "message": "'買うものを入力してください'"
+       }
+      ],
+      "else": [
+       {
+        "append": "/items",
+        "value": "{id: id(), name: trim(state.form.name), price: number(state.form.price), done: false}"
+       },
+       {
+        "set": "/form",
+        "value": "{name: '', price: ''}"
+       }
+      ]
+     }
+    ],
+    "receiveItem": [
+     {
+      "append": "/items",
+      "value": "{id: id(), name: event.買うもの, price: number(event.値段), done: false}"
+     }
+    ],
+    "removeItem": [
+     {
+      "remove": "/items",
+      "where": "it.id == event.id"
+     }
+    ],
+    "checkout": [
+     {
+      "if": "state.doneCount == 0",
+      "then": [
+       {
+        "message": "'買ったものにチェックを付けてください'"
+       }
+      ],
+      "else": [
+       {
+        "each": "filter(state.items, it.done)",
+        "do": [
+         {
+          "emit": "purchased",
+          "value": "{内容: it.name, 金額: it.price}"
+         }
+        ]
+       },
+       {
+        "remove": "/items",
+        "where": "it.done"
+       }
+      ]
+     }
+    ]
+   },
+   "outputs": [
+    {
+     "name": "purchased",
+     "label": "買ったもの",
+     "kind": "event",
+     "type": "record",
+     "fields": {
+      "内容": "text",
+      "金額": "number"
+     }
+    },
+    {
+     "name": "total",
+     "label": "リストの合計金額",
+     "kind": "value",
+     "type": "number",
+     "path": "/total"
+    }
+   ],
+   "inputs": [
+    {
+     "name": "addItem",
+     "label": "買うものを追加",
+     "kind": "event",
+     "type": "record",
+     "fields": {
+      "買うもの": "text",
+      "値段": "number"
+     },
+     "handler": "receiveItem"
+    }
+   ]
+  },
+  "budget": {
+   "name": "家計簿",
+   "description": "今月の予算と支出を管理します",
+   "icon": "wallet",
+   "color": "green",
+   "components": [
+    {
+     "id": "root",
+     "component": "Column",
+     "children": [
+      "overview",
+      "form",
+      "history_title",
+      "entries",
+      "empty",
+      "budget_field"
+     ]
+    },
+    {
+     "id": "overview",
+     "component": "Card",
+     "child": "overview_body"
+    },
+    {
+     "id": "overview_body",
+     "component": "Column",
+     "children": [
+      "remaining_label",
+      "remaining",
+      "progress",
+      "planned"
+     ]
+    },
+    {
+     "id": "remaining_label",
+     "component": "Text",
+     "text": "今月の残り",
+     "variant": "caption"
+    },
+    {
+     "id": "remaining",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "# ¥${formatNumber(value: ${/remaining})}"
+      }
+     }
+    },
+    {
+     "id": "progress",
+     "component": "ProgressBar",
+     "value": {
+      "@path": "/spent"
+     },
+     "max": {
+      "@path": "/budgetNumber"
+     },
+     "label": {
+      "@call": "formatString",
+      "args": {
+       "value": "支出 ¥${formatNumber(value: ${/spent})}"
+      }
+     }
+    },
+    {
+     "id": "planned",
+     "component": "Text",
+     "text": {
+      "@path": "/plannedText"
+     },
+     "variant": "caption"
+    },
+    {
+     "id": "budget_field",
+     "component": "TextField",
+     "label": "今月の予算",
+     "value": {
+      "@path": "/budget"
+     },
+     "variant": "number"
+    },
+    {
+     "id": "form",
+     "component": "Row",
+     "children": [
+      "form_title",
+      "form_amount",
+      "form_add"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "form_title",
+     "component": "TextField",
+     "label": "内容",
+     "value": {
+      "@path": "/form/title"
+     },
+     "weight": 3
+    },
+    {
+     "id": "form_amount",
+     "component": "TextField",
+     "label": "金額",
+     "value": {
+      "@path": "/form/amount"
+     },
+     "variant": "number",
+     "weight": 2
+    },
+    {
+     "id": "form_add",
+     "component": "Button",
+     "accessibility": {"label": "追加"},
+     "child": "form_add_icon",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "addEntry"
+      }
+     }
+    },
+    {
+     "id": "form_add_icon",
+     "component": "Icon",
+     "name": "add"
+    },
+    {
+     "id": "history_title",
+     "component": "Text",
+     "text": "### 支出の記録"
+    },
+    {
+     "id": "entries",
+     "component": "Column",
+     "children": {
+      "componentId": "entry",
+      "path": "/newestFirst"
+     }
+    },
+    {
+     "id": "entry",
+     "component": "Row",
+     "children": [
+      "entry_text",
+      "entry_amount",
+      "entry_delete"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "entry_text",
+     "component": "Column",
+     "children": [
+      "entry_title",
+      "entry_date"
+     ],
+     "weight": 1
+    },
+    {
+     "id": "entry_title",
+     "component": "Text",
+     "text": {
+      "@path": "title"
+     }
+    },
+    {
+     "id": "entry_date",
+     "component": "Text",
+     "text": {
+      "@path": "date"
+     },
+     "variant": "caption"
+    },
+    {
+     "id": "entry_amount",
+     "component": "Text",
+     "text": {
+      "@call": "formatCurrency",
+      "args": {
+       "value": {
+        "@path": "amount"
+       },
+       "currency": "JPY",
+       "decimals": 0
+      }
+     }
+    },
+    {
+     "id": "entry_delete",
+     "component": "Button",
+     "accessibility": {"label": "削除"},
+     "child": "entry_delete_icon",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "removeEntry",
+       "context": {
+        "id": {
+         "@path": "id"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "entry_delete_icon",
+     "component": "Icon",
+     "name": "delete"
+    },
+    {
+     "id": "empty",
+     "component": "Text",
+     "text": {
+      "@path": "/emptyText"
+     },
+     "variant": "caption"
+    }
+   ],
+   "data": {
+    "budget": "50000",
+    "planned": 0,
+    "entries": [],
+    "form": {
+     "title": "",
+     "amount": ""
+    }
+   },
+   "computed": {
+    "/budgetNumber": "number(state.budget)",
+    "/spent": "sum(state.entries, it.amount)",
+    "/remaining": "state.budgetNumber - state.spent",
+    "/newestFirst": "reverse(state.entries)",
+    "/plannedText": "state.planned > 0 ? '買う予定の ' + state.planned + ' 円を引くと、残り ' + (state.remaining - state.planned) + ' 円' : ''",
+    "/emptyText": "len(state.entries) == 0 ? 'まだ記録がありません' : ''"
+   },
+   "handlers": {
+    "addEntry": [
+     {
+      "if": "trim(state.form.title) == '' || number(state.form.amount) <= 0",
+      "then": [
+       {
+        "message": "'内容と金額を入力してください'"
+       }
+      ],
+      "else": [
+       {
+        "append": "/entries",
+        "value": "{id: id(), title: trim(state.form.title), amount: number(state.form.amount), date: today()}"
+       },
+       {
+        "set": "/form",
+        "value": "{title: '', amount: ''}"
+       }
+      ]
+     }
+    ],
+    "receiveExpense": [
+     {
+      "append": "/entries",
+      "value": "{id: id(), title: event.内容, amount: number(event.金額), date: today()}"
+     }
+    ],
+    "removeEntry": [
+     {
+      "remove": "/entries",
+      "where": "it.id == event.id"
+     }
+    ]
+   },
+   "outputs": [
+    {
+     "name": "remaining",
+     "label": "今月の残り",
+     "kind": "value",
+     "type": "number",
+     "path": "/remaining"
+    }
+   ],
+   "inputs": [
+    {
+     "name": "expense",
+     "label": "支出を追加",
+     "kind": "event",
+     "type": "record",
+     "fields": {
+      "内容": "text",
+      "金額": "number"
+     },
+     "handler": "receiveExpense"
+    },
+    {
+     "name": "planned",
+     "label": "買う予定の金額",
+     "kind": "value",
+     "type": "number",
+     "path": "/planned"
+    }
+   ]
+  },
+  "timer": {
+   "name": "集中タイマー",
+   "description": "決めた時間だけ集中して、終わったら記録を送ります",
+   "icon": "timer",
+   "color": "red",
+   "components": [
+    {
+     "id": "root",
+     "component": "Column",
+     "children": [
+      "panel",
+      "task",
+      "minutes",
+      "buttons",
+      "today"
+     ]
+    },
+    {
+     "id": "panel",
+     "component": "Card",
+     "child": "panel_body"
+    },
+    {
+     "id": "panel_body",
+     "component": "Column",
+     "children": [
+      "status",
+      "clock",
+      "progress"
+     ]
+    },
+    {
+     "id": "status",
+     "component": "Text",
+     "text": {
+      "@path": "/statusText"
+     },
+     "variant": "caption"
+    },
+    {
+     "id": "clock",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "# ${/clock}"
+      }
+     }
+    },
+    {
+     "id": "progress",
+     "component": "ProgressBar",
+     "value": {
+      "@path": "/elapsed"
+     },
+     "max": {
+      "@path": "/length"
+     }
+    },
+    {
+     "id": "task",
+     "component": "TextField",
+     "label": "取り組むこと",
+     "value": {
+      "@path": "/task"
+     }
+    },
+    {
+     "id": "minutes",
+     "component": "Slider",
+     "label": "時間（分）",
+     "value": {
+      "@path": "/minutes"
+     },
+     "min": 5,
+     "max": 60,
+     "steps": 11
+    },
+    {
+     "id": "buttons",
+     "component": "Row",
+     "children": [
+      "toggle",
+      "reset"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "toggle",
+     "component": "Button",
+     "child": "toggle_label",
+     "variant": "primary",
+     "action": {
+      "event": {
+       "name": "toggle"
+      }
+     },
+     "weight": 1
+    },
+    {
+     "id": "toggle_label",
+     "component": "Text",
+     "text": {
+      "@path": "/toggleText"
+     }
+    },
+    {
+     "id": "reset",
+     "component": "Button",
+     "child": "reset_label",
+     "action": {
+      "event": {
+       "name": "reset"
+      }
+     },
+     "weight": 1
+    },
+    {
+     "id": "reset_label",
+     "component": "Text",
+     "text": "リセット"
+    },
+    {
+     "id": "today",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "これまでに ${/finishedCount} 回集中しました"
+      }
+     },
+     "variant": "caption"
+    }
+   ],
+   "data": {
+    "task": "勉強",
+    "minutes": 25,
+    "running": false,
+    "endsAt": 0,
+    "left": null,
+    "finishedCount": 0
+   },
+   "computed": {
+    "/length": "state.minutes * 60",
+    "/secondsLeft": "state.left ?? state.length",
+    "/elapsed": "state.length - state.secondsLeft",
+    "/clock": "pad(floor(state.secondsLeft / 60), 2) + ':' + pad(state.secondsLeft % 60, 2)",
+    "/statusText": "state.running ? '集中しています' : state.left == null ? '準備ができたら始めましょう' : '一時停止中'",
+    "/toggleText": "state.running ? '一時停止' : 'スタート'"
+   },
+   "handlers": {
+    "toggle": [
+     {
+      "if": "state.running",
+      "then": [
+       {
+        "set": "/running",
+        "value": "false"
+       }
+      ],
+      "else": [
+       {
+        "set": "/endsAt",
+        "value": "now() + state.secondsLeft * 1000"
+       },
+       {
+        "set": "/left",
+        "value": "state.secondsLeft"
+       },
+       {
+        "set": "/running",
+        "value": "true"
+       }
+      ]
+     }
+    ],
+    "reset": [
+     {
+      "set": "/running",
+      "value": "false"
+     },
+     {
+      "set": "/left",
+      "value": "null"
+     }
+    ],
+    "tick": [
+     {
+      "set": "/left",
+      "value": "max(0, ceil((state.endsAt - now()) / 1000))"
+     },
+     {
+      "if": "state.left == 0",
+      "then": [
+       {
+        "run": "finish"
+       }
+      ]
+     }
+    ],
+    "finish": [
+     {
+      "run": "reset"
+     },
+     {
+      "set": "/finishedCount",
+      "value": "state.finishedCount + 1"
+     },
+     {
+      "message": "'おつかれさまでした！'"
+     },
+     {
+      "emit": "finished",
+      "value": "{内容: state.task || '集中', 分: state.minutes}"
+     }
+    ]
+   },
+   "timers": [
+    {
+     "every": 1,
+     "run": "tick",
+     "while": "state.running"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "finished",
+     "label": "集中が終わった",
+     "kind": "event",
+     "type": "record",
+     "fields": {
+      "内容": "text",
+      "分": "number"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "name": "task",
+     "label": "取り組むこと",
+     "kind": "value",
+     "type": "text",
+     "path": "/task"
+    }
+   ]
+  },
+  "log": {
+   "name": "がんばりログ",
+   "description": "取り組んだ時間を記録して、1週間分をグラフで見ます",
+   "icon": "chart",
+   "color": "blue",
+   "components": [
+    {
+     "id": "root",
+     "component": "Column",
+     "children": [
+      "total",
+      "chart_card",
+      "form",
+      "entries"
+     ]
+    },
+    {
+     "id": "total",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "## 合計 ${/totalMinutes} 分"
+      }
+     }
+    },
+    {
+     "id": "chart_card",
+     "component": "Card",
+     "child": "chart"
+    },
+    {
+     "id": "chart",
+     "component": "BarChart",
+     "title": "この7日間",
+     "data": {
+      "@path": "/week"
+     },
+     "unit": "分"
+    },
+    {
+     "id": "form",
+     "component": "Row",
+     "children": [
+      "form_title",
+      "form_minutes",
+      "form_add"
+     ],
+     "align": "center"
+    },
+    {
+     "id": "form_title",
+     "component": "TextField",
+     "label": "内容",
+     "value": {
+      "@path": "/form/title"
+     },
+     "weight": 3
+    },
+    {
+     "id": "form_minutes",
+     "component": "TextField",
+     "label": "分",
+     "value": {
+      "@path": "/form/minutes"
+     },
+     "variant": "number",
+     "weight": 2
+    },
+    {
+     "id": "form_add",
+     "component": "Button",
+     "accessibility": {"label": "追加"},
+     "child": "form_add_icon",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "addEntry"
+      }
+     }
+    },
+    {
+     "id": "form_add_icon",
+     "component": "Icon",
+     "name": "add"
+    },
+    {
+     "id": "entries",
+     "component": "Column",
+     "children": {
+      "componentId": "entry",
+      "path": "/recent"
+     }
+    },
+    {
+     "id": "entry",
+     "component": "Row",
+     "children": [
+      "entry_title",
+      "entry_minutes"
+     ],
+     "justify": "spaceBetween",
+     "align": "center"
+    },
+    {
+     "id": "entry_title",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "${date}　${title}"
+      }
+     }
+    },
+    {
+     "id": "entry_minutes",
+     "component": "Text",
+     "text": {
+      "@call": "formatString",
+      "args": {
+       "value": "${minutes} 分"
+      }
+     }
+    }
+   ],
+   "data": {
+    "entries": [],
+    "form": {
+     "title": "",
+     "minutes": ""
+    }
+   },
+   "computed": {
+    "/totalMinutes": "sum(state.entries, it.minutes)",
+    "/week": "map(map(range(7), addDays(today(), it - 6)), {label: replace(slice(it, 5), '-', '/'), value: sum(filter(state.entries, it.date == parent), it.minutes)})",
+    "/recent": "slice(reverse(state.entries), 0, 10)"
+   },
+   "handlers": {
+    "addEntry": [
+     {
+      "if": "trim(state.form.title) == '' || number(state.form.minutes) <= 0",
+      "then": [
+       {
+        "message": "'内容と時間を入力してください'"
+       }
+      ],
+      "else": [
+       {
+        "append": "/entries",
+        "value": "{title: trim(state.form.title), minutes: number(state.form.minutes), date: today()}"
+       },
+       {
+        "set": "/form",
+        "value": "{title: '', minutes: ''}"
+       }
+      ]
+     }
+    ],
+    "receive": [
+     {
+      "append": "/entries",
+      "value": "{title: event.内容, minutes: number(event.分), date: today()}"
+     }
+    ]
+   },
+   "outputs": [
+    {
+     "name": "totalMinutes",
+     "label": "合計時間（分）",
+     "kind": "value",
+     "type": "number",
+     "path": "/totalMinutes"
+    }
+   ],
+   "inputs": [
+    {
+     "name": "record",
+     "label": "取り組みを記録",
+     "kind": "event",
+     "type": "record",
+     "fields": {
+      "内容": "text",
+      "分": "number"
+     },
+     "handler": "receive"
+    }
+   ]
+  }
+ },
+ "links": [
+  [
+   "shopping",
+   "purchased",
+   "budget",
+   "expense"
+  ],
+  [
+   "shopping",
+   "total",
+   "budget",
+   "planned"
+  ],
+  [
+   "timer",
+   "finished",
+   "log",
+   "record"
+  ]
+ ]
+}
