@@ -1,0 +1,386 @@
+{
+ "examples": [
+  "shopping",
+  "bmi",
+  "log"
+ ],
+ "samples": [
+  "shopping",
+  "budget",
+  "timer",
+  "log"
+ ],
+ "links": [
+  [
+   "shopping",
+   "items_done",
+   "budget",
+   "expenses_add"
+  ],
+  [
+   "shopping",
+   "total",
+   "budget",
+   "planned"
+  ],
+  [
+   "timer",
+   "timer_done",
+   "log",
+   "entries_add"
+  ]
+ ],
+ "apps": {
+  "shopping": {
+   "request": "買い物リスト。値段の合計も見たい",
+   "blueprint": {
+    "name": "買い物リスト",
+    "description": "買うものと値段をメモして、買ったら片づけます",
+    "icon": "cart",
+    "color": "orange",
+    "values": [],
+    "lists": [
+     {
+      "name": "items",
+      "label": "買うもの",
+      "fields": [
+       {
+        "name": "item",
+        "label": "品名",
+        "type": "text",
+        "unit": ""
+       },
+       {
+        "name": "price",
+        "label": "値段",
+        "type": "number",
+        "unit": "円"
+       },
+       {
+        "name": "done",
+        "label": "買った",
+        "type": "yesno",
+        "unit": ""
+       }
+      ]
+     }
+    ],
+    "formulas": [
+     {
+      "name": "total",
+      "label": "合計金額",
+      "formula": "sum(items, price)",
+      "unit": "円"
+     },
+     {
+      "name": "left",
+      "label": "残り",
+      "formula": "count(items, !done)",
+      "unit": "点"
+     }
+    ],
+    "screen": [
+     {
+      "block": "big",
+      "of": "total"
+     },
+     {
+      "block": "text",
+      "text": "あと {left} 点"
+     },
+     {
+      "block": "form",
+      "of": "items"
+     },
+     {
+      "block": "list",
+      "of": "items"
+     },
+     {
+      "block": "button",
+      "label": "買ったものを片づける",
+      "do": "finish",
+      "to": "items"
+     }
+    ]
+   },
+   "records": {
+    "items": [
+     {
+      "item": "牛乳",
+      "price": 240,
+      "done": false
+     },
+     {
+      "item": "食パン",
+      "price": 180,
+      "done": false
+     },
+     {
+      "item": "たまご",
+      "price": 298,
+      "done": false
+     }
+    ]
+   }
+  },
+  "budget": {
+   "blueprint": {
+    "name": "家計簿",
+    "description": "今月の予算と支出を管理します",
+    "icon": "wallet",
+    "color": "green",
+    "values": [
+     {
+      "name": "budget",
+      "label": "今月の予算",
+      "type": "number",
+      "start": "50000",
+      "unit": "円"
+     },
+     {
+      "name": "planned",
+      "label": "買う予定",
+      "type": "number",
+      "start": "0",
+      "unit": "円"
+     }
+    ],
+    "lists": [
+     {
+      "name": "expenses",
+      "label": "支出",
+      "fields": [
+       {
+        "name": "item",
+        "label": "内容",
+        "type": "text",
+        "unit": ""
+       },
+       {
+        "name": "price",
+        "label": "金額",
+        "type": "number",
+        "unit": "円"
+       }
+      ]
+     }
+    ],
+    "formulas": [
+     {
+      "name": "spent",
+      "label": "今月の支出",
+      "formula": "sum(filter(expenses, month(date) == month(today())), price)",
+      "unit": "円"
+     },
+     {
+      "name": "left",
+      "label": "残り",
+      "formula": "budget - spent",
+      "unit": "円"
+     }
+    ],
+    "screen": [
+     {
+      "block": "big",
+      "of": "left"
+     },
+     {
+      "block": "progress",
+      "of": "spent",
+      "max": "budget"
+     },
+     {
+      "block": "text",
+      "text": "これから買う予定 {planned}円"
+     },
+     {
+      "block": "form",
+      "of": "expenses"
+     },
+     {
+      "block": "list",
+      "of": "expenses"
+     },
+     {
+      "block": "input",
+      "of": "budget"
+     }
+    ]
+   }
+  },
+  "timer": {
+   "blueprint": {
+    "name": "集中タイマー",
+    "description": "決めた時間だけ集中して、終わったら記録を送ります",
+    "icon": "timer",
+    "color": "purple",
+    "values": [
+     {
+      "name": "task",
+      "label": "取り組むこと",
+      "type": "text",
+      "start": "勉強",
+      "unit": ""
+     },
+     {
+      "name": "minutes",
+      "label": "時間",
+      "type": "number",
+      "start": "25",
+      "unit": "分"
+     }
+    ],
+    "lists": [],
+    "formulas": [],
+    "screen": [
+     {
+      "block": "timer",
+      "of": "minutes",
+      "to": ""
+     },
+     {
+      "block": "input",
+      "of": "task"
+     },
+     {
+      "block": "input",
+      "of": "minutes"
+     }
+    ]
+   }
+  },
+  "log": {
+   "request": "勉強した時間を記録して、グラフで見たい。30分はボタンで",
+   "blueprint": {
+    "name": "がんばりログ",
+    "description": "取り組んだ時間を記録して、グラフで見ます",
+    "icon": "chart",
+    "color": "blue",
+    "values": [],
+    "lists": [
+     {
+      "name": "entries",
+      "label": "記録",
+      "fields": [
+       {
+        "name": "task",
+        "label": "内容",
+        "type": "text",
+        "unit": ""
+       },
+       {
+        "name": "minutes",
+        "label": "時間",
+        "type": "number",
+        "unit": "分"
+       }
+      ]
+     }
+    ],
+    "formulas": [
+     {
+      "name": "today_minutes",
+      "label": "今日の合計",
+      "formula": "sum(filter(entries, date == today()), minutes)",
+      "unit": "分"
+     }
+    ],
+    "screen": [
+     {
+      "block": "big",
+      "of": "today_minutes"
+     },
+     {
+      "block": "chart",
+      "of": "entries",
+      "by": "date",
+      "value": "minutes"
+     },
+     {
+      "block": "button",
+      "label": "勉強 30分",
+      "do": "add",
+      "to": "entries",
+      "with": [
+       {
+        "field": "task",
+        "value": "'勉強'"
+       },
+       {
+        "field": "minutes",
+        "value": "30"
+       }
+      ]
+     },
+     {
+      "block": "form",
+      "of": "entries"
+     },
+     {
+      "block": "list",
+      "of": "entries"
+     }
+    ]
+   }
+  },
+  "bmi": {
+   "request": "身長と体重からBMIを計算",
+   "blueprint": {
+    "name": "BMI計算",
+    "description": "身長と体重からBMIを計算します",
+    "icon": "calculator",
+    "color": "teal",
+    "values": [
+     {
+      "name": "height",
+      "label": "身長",
+      "type": "number",
+      "start": "165",
+      "unit": "cm"
+     },
+     {
+      "name": "weight",
+      "label": "体重",
+      "type": "number",
+      "start": "60",
+      "unit": "kg"
+     }
+    ],
+    "lists": [],
+    "formulas": [
+     {
+      "name": "bmi",
+      "label": "BMI",
+      "formula": "round(weight / (height / 100) / (height / 100), 1)",
+      "unit": ""
+     },
+     {
+      "name": "judge",
+      "label": "判定",
+      "formula": "bmi < 18.5 ? 'やせ' : bmi < 25 ? 'ふつう' : '肥満'",
+      "unit": ""
+     }
+    ],
+    "screen": [
+     {
+      "block": "big",
+      "of": "bmi"
+     },
+     {
+      "block": "text",
+      "text": "判定は「{judge}」です"
+     },
+     {
+      "block": "input",
+      "of": "height"
+     },
+     {
+      "block": "input",
+      "of": "weight"
+     }
+    ]
+   }
+  }
+ }
+}
