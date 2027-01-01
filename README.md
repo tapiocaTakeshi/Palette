@@ -17,6 +17,17 @@ flutter test
 
 スマートフォン向けの最初のビルドでは、llama.cpp の本体が GitHub から自動で取得されます。
 
+### iOS 版を TestFlight に送る
+
+[EAS](https://expo.dev/eas) のクラウドでビルドします。Mac は要りません。
+
+```sh
+npx eas-cli@latest login
+npx eas-cli@latest workflow:run .eas/workflows/ios.yml
+```
+
+バージョンは `pubspec.yaml` から、ビルド番号は EAS から取ります。launch.dev からのビルドは、Flutter 3.47 以降では使えない環境変数 `FLUTTER_BUILD_NAME` を設定するため失敗します。`package.json`、`app.json`、`eas.json` は EAS のためのファイルです。
+
 ## アプリを作る AI
 
 設定で選びます。

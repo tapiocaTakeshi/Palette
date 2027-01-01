@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Palette",
+    "slug": "palette",
+    "owner": "he-ro1112",
+    "version": "1.0.0",
+    "platforms": ["ios"],
+    "ios": {
+      "bundleIdentifier": "com.hero.palette"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "54a9b972-aa73-4263-9e69-cffabd15f3d5"
+      }
+    }
+  }
+}
