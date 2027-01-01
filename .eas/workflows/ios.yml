@@ -1,0 +1,71 @@
+# Builds the iOS app and sends it to App Store Connect (TestFlight).
+#
+# launch.dev sets FLUTTER_BUILD_NAME, which Flutter 3.47 and later refuse.
+# Here the version comes from pubspec.yaml and the build number from EAS.
+name: iOS
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    name: Build
+    type: build
+    params:
+      platform: ios
+      profile: production
+    env:
+      EAS_NO_VCS: '1'
+      FLUTTER_VERSION: 3.50.4
+    steps:
+      - uses: eas/checkout
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          set-env PATH "$HOME/flutter/bin:$PATH"
+          "$HOME/flutter/bin/flutter" --disable-analytics
+          "$HOME/flutter/bin/flutter" --version
+      - uses: eas/resolve_build_config
+      - id: credentials
+        uses: eas/configure_ios_credentials
+      - uses: eas/configure_ios_version
+        with:
+          target_names: ${{ steps.credentials.outputs.target_names }}
+      - name: Write the export options
+        run: |
+          # The step above has written the profile into the Xcode project.
+          settings=$(xcodebuild -showBuildSettings -project ios/Runner.xcodeproj -target Runner -configuration Release)
+          setting() { awk -F ' = ' -v key="$1" '{ name = $1; gsub(/ /, "", name) } name == key { print $2; exit }' <<< "$settings"; }
+          bundle=$(setting PRODUCT_BUNDLE_IDENTIFIER)
+          profile=$(setting PROVISIONING_PROFILE_SPECIFIER)
+          team=$(setting DEVELOPMENT_TEAM)
+          test -n "$bundle" && test -n "$profile" && test -n "$team"
+          cat > "$HOME/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>iOS Distribution</string>
+            <key>teamID</key><string>$team</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$bundle</key><string>$profile</string></dict>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$HOME/export.plist"
+      - name: Build the app
+        run: flutter build ipa --release --export-options-plist "$HOME/export.plist"
+      - uses: eas/upload_artifact
+        with:
+          type: application-archive
+          path: build/ios/ipa/*.ipa
+
+  submit:
+    name: Send to TestFlight
+    needs: [build]
+    type: submit
+    params:
+      build_id: ${{ needs.build.outputs.build_id }}
+      profile: production

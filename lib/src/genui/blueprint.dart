@@ -1016,6 +1016,8 @@ class _Compiler {
     });
   }
 
+  static final _call = RegExp(r'^[A-Za-z_]\w*\(.*\)$');
+
   /// The expression for the formula [source], which fills [field]. Small
   /// models forget the quotes around text, so for a text field whatever is
   /// not a formula is text.
@@ -1026,7 +1028,9 @@ class _Compiler {
       Expression.parse(formula);
       return formula;
     } on Exception catch (error) {
-      if (field.type == _Type.text) return _quote(text);
+      if (field.type == _Type.text && !_call.hasMatch(text)) {
+        return _quote(text);
+      }
       if (field.type == _Type.choice) {
         final option = field.options.where(text.contains).firstOrNull;
         if (option != null) return _quote(option);

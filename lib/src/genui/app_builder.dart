@@ -101,7 +101,8 @@ class AppBuilder {
     );
 
     var prompt = ask;
-    BuiltApp? fallback;
+    BuiltApp? best;
+    var fewest = 0;
     for (var attempt = 0; attempt < _attempts; attempt++) {
       final fixing = attempt > 0;
       onProgress?.call(BuildProgress(fixing: fixing));
@@ -137,7 +138,10 @@ class AppBuilder {
           links: _links(links, apps, MiniApp(id: 'self', manifest: manifest)),
         );
         if (compiled.problems.isEmpty) return _accept(built);
-        fallback = built;
+        if (best == null || compiled.problems.length < fewest) {
+          best = built;
+          fewest = compiled.problems.length;
+        }
       } on MiniAppFormatException {
         // The model sees what it got wrong in the blueprint, not in the
         // definition made from it, which it has never seen.
@@ -148,7 +152,7 @@ class AppBuilder {
           '${compiled.problems.take(8).map((p) => '- $p').join('\n')}\n\n'
           'First try:\n${jsonEncode(json)}';
     }
-    if (fallback != null) return _accept(fallback);
+    if (best != null) return _accept(best);
     throw const BuildException('うまく組み立てられませんでした。言い方を変えるか、機能を絞ってお試しください。');
   }
 
