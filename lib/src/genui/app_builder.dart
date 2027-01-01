@@ -1,12 +1,40 @@
 import 'dart:convert';
 
-import '../model/app_link.dart';
 import '../model/mini_app.dart';
 import '../runtime/manifest_validator.dart';
-import 'builder_prompt.dart';
-import 'claude_client.dart';
+import 'blueprint.dart';
+import 'blueprint_prompt.dart';
 
-/// A link the model proposes. A null app is the one being built.
+/// A model that writes blueprints.
+abstract interface class TextGenerator {
+  /// Streams the reply to [prompt] in pieces, which together fit [grammar] if
+  /// the model can be held to one. [attempt] counts up when the
+  /// same thing is asked again, so that the reply can differ.
+  Stream<String> generate({
+    required String system,
+    required String prompt,
+    required String grammar,
+    int attempt = 0,
+  });
+
+  /// Ends the reply in progress, whose stream then closes.
+  void stop();
+
+  /// Frees what [generate] holds on to for the next time.
+  Future<void> release();
+}
+
+/// The app could not be built. [message] is worded for the user.
+class BuildException implements Exception {
+  const BuildException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// A link the user asked for. A null app is the one being built.
 typedef ProposedLink = ({
   String? fromApp,
   String output,
@@ -14,21 +42,8 @@ typedef ProposedLink = ({
   String input,
 });
 
-/// What came of a request to the builder.
-sealed class BuildResult {
-  const BuildResult(this.comment);
-
-  /// What the model wrote to the user.
-  final String comment;
-}
-
-/// The model only answered, for example with a question.
-class BuildAnswer extends BuildResult {
-  const BuildAnswer(super.comment);
-}
-
-class BuiltApp extends BuildResult {
-  const BuiltApp(super.comment, {required this.manifest, required this.links});
+class BuiltApp {
+  const BuiltApp({required this.manifest, required this.links});
 
   /// The app's definition, which has passed `validateManifest`.
   final Map<String, Object?> manifest;
@@ -36,225 +51,182 @@ class BuiltApp extends BuildResult {
 }
 
 class BuildProgress {
-  const BuildProgress({this.name, this.components = 0, this.fixing = false});
+  const BuildProgress({this.name, this.blocks = 0, this.fixing = false});
 
   final String? name;
-  final int components;
+  final int blocks;
 
-  /// Whether the model is correcting a definition that did not pass.
+  /// Whether the model is correcting a blueprint that did not make sense.
   final bool fixing;
 }
 
-/// A conversation with Claude in which one mini app takes shape.
+/// Builds one mini app, and changes it as the user asks.
+///
+/// The model writes a blueprint, if possible kept in form by a grammar. What a
+/// grammar cannot rule out, such as a name that was never declared, goes back
+/// to the model once. After that whatever makes sense is used.
 class AppBuilder {
   /// [editing] is the app to change, or null to make a new one. [others] are
   /// the apps it could be linked to.
   AppBuilder({
-    required this._client,
+    required this._generator,
     required this._systemPrompt,
     required this._others,
-    this._editing,
-  });
+    MiniApp? editing,
+  }) : _blueprint = editing?.manifest['blueprint'] as Map<String, Object?>?;
 
-  final ClaudeClient _client;
+  final TextGenerator _generator;
   final String _systemPrompt;
   final List<MiniApp> _others;
-  final MiniApp? _editing;
 
-  /// The conversation as the API sees it. It only ever grows at the end,
-  /// since the API rejects a history whose earlier part has changed. The
-  /// turns of a failed request are taken back off the end.
-  final List<Map<String, Object?>> _messages = [];
+  /// The app as it is now.
+  Map<String, Object?>? _blueprint;
+  bool _stopped = false;
 
-  /// Answers to the tool calls of the last reply, sent with the next turn.
-  List<Map<String, Object?>> _toolResults = [];
+  static const int _attempts = 2;
+  static final _blockKey = RegExp('"block":');
+  static final _nameKey = RegExp('"name":"([^"]*)"');
+  static final _linkWords = RegExp('連携|つな|繋|リンク|送|link|connect');
 
-  static const int _maxAttempts = 4;
-  static final _componentKey = RegExp(r'"component"\s*:');
-  static final _nameKey = RegExp(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"');
-
-  Future<BuildResult> request(
+  Future<BuiltApp> request(
     String text, {
     void Function(BuildProgress progress)? onProgress,
   }) async {
-    final length = _messages.length;
-    final results = _toolResults;
-    try {
-      return await _request(text, onProgress);
-    } on Object {
-      _messages.length = length;
-      _toolResults = results;
-      rethrow;
-    }
-  }
+    final apps = _mentioned(text);
+    final grammar = blueprintGrammar(apps: [for (final app in apps) app.name]);
+    final ask = blueprintRequest(
+      text,
+      current: _blueprint,
+      apps: [for (final app in apps) app.name],
+    );
 
-  Future<BuildResult> _request(
-    String text,
-    void Function(BuildProgress)? onProgress,
-  ) async {
-    final first = _messages.isEmpty;
-    _messages.add({
-      'role': 'user',
-      'content': [
-        ..._toolResults,
-        if (first) {'type': 'text', 'text': _context()},
-        {'type': 'text', 'text': text},
-      ],
-    });
-    _toolResults = [];
-
-    List<String> problems = const [];
-    for (var attempt = 0; attempt < _maxAttempts; attempt++) {
-      onProgress?.call(BuildProgress(fixing: attempt > 0));
-      final reply = await _client.send(
+    var prompt = ask;
+    BuiltApp? fallback;
+    for (var attempt = 0; attempt < _attempts; attempt++) {
+      final fixing = attempt > 0;
+      onProgress?.call(BuildProgress(fixing: fixing));
+      final reply = StringBuffer();
+      await for (final piece in _generator.generate(
         system: _systemPrompt,
-        messages: _messages,
-        tools: [saveTool],
-        onToolInput: (input) => onProgress?.call(
+        prompt: prompt,
+        grammar: grammar,
+        attempt: attempt,
+      )) {
+        if (_stopped) break;
+        reply.write(piece);
+        final written = '$reply';
+        onProgress?.call(
           BuildProgress(
-            name: _nameKey.firstMatch(input)?[1],
-            components: _componentKey.allMatches(input).length,
-            fixing: attempt > 0,
+            name: _nameKey.firstMatch(written)?[1],
+            blocks: _blockKey.allMatches(written).length,
+            fixing: fixing,
           ),
-        ),
-      );
-      switch (reply.stopReason) {
-        case 'tool_use' || 'end_turn':
-          break;
-        case 'refusal':
-          throw const ClaudeException('この内容のアプリは作れませんでした。別の言い方でお試しください。');
-        case 'max_tokens':
-          throw const ClaudeException('アプリが大きくなりすぎました。機能を絞ってお試しください。');
-        default:
-          throw ClaudeException('応答を最後まで受け取れませんでした (${reply.stopReason})。');
+        );
       }
-      _messages.add({'role': 'assistant', 'content': reply.content});
+      if (_stopped) throw const BuildException('中止しました。');
 
-      final calls = reply.toolUses.toList();
-      if (calls.isEmpty) {
-        if (reply.text.isEmpty) {
-          throw const ClaudeException('応答が空でした。もう一度お試しください。');
-        }
-        return BuildAnswer(reply.text);
-      }
+      final json = _parse('$reply');
+      // Cut off: the model ran out of room, most likely by repeating itself.
+      if (json == null) continue;
+      final links = json.remove('links');
+      final compiled = compileBlueprint(json);
       try {
-        final app = await _accept(calls.last, reply.text);
-        _toolResults = [
-          for (final call in calls) _result(call, 'Shown to the user.'),
-        ];
-        return app;
-      } on MiniAppFormatException catch (error) {
-        problems = error.problems;
-        _messages.add({
-          'role': 'user',
-          'content': [
-            for (final call in calls)
-              _result(
-                call,
-                'Not accepted. Correct these problems and call '
-                '$saveToolName again with the whole app:\n'
-                '${problems.take(30).map((p) => '- $p').join('\n')}',
-                isError: true,
-              ),
-          ],
-        });
+        final manifest = await validateManifest(compiled.manifest);
+        final built = BuiltApp(
+          manifest: manifest,
+          links: _links(links, apps, MiniApp(id: 'self', manifest: manifest)),
+        );
+        if (compiled.problems.isEmpty) return _accept(built);
+        fallback = built;
+      } on MiniAppFormatException {
+        // The model sees what it got wrong in the blueprint, not in the
+        // definition made from it, which it has never seen.
       }
+      prompt =
+          '$ask\n\nYour first try had these mistakes. Write the whole '
+          'blueprint again without them:\n'
+          '${compiled.problems.take(8).map((p) => '- $p').join('\n')}\n\n'
+          'First try:\n${jsonEncode(json)}';
     }
-    throw ClaudeException(
-      'うまく組み立てられませんでした。内容を少し変えてお試しください。\n${problems.take(3).join('\n')}',
-    );
+    if (fallback != null) return _accept(fallback);
+    throw const BuildException('うまく組み立てられませんでした。言い方を変えるか、機能を絞ってお試しください。');
   }
 
-  static Map<String, Object?> _result(
-    Map<String, Object?> call,
-    String content, {
-    bool isError = false,
-  }) => {
-    'type': 'tool_result',
-    'tool_use_id': call['id'],
-    'content': content,
-    if (isError) 'is_error': true,
-  };
+  static final _thoughts = RegExp('<think>.*?</think>', dotAll: true);
 
-  String _context() {
-    final editing = _editing;
-    final others = [
+  /// The JSON in [reply], which a model without a grammar may have put
+  /// between other text.
+  static Map<String, Object?>? _parse(String reply) {
+    final text = reply.replaceAll(_thoughts, '');
+    final start = text.indexOf('{');
+    final end = text.lastIndexOf('}');
+    if (start < 0 || end < start) return null;
+    try {
+      final json = jsonDecode(text.substring(start, end + 1));
+      return json is Map<String, Object?> ? json : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  BuiltApp _accept(BuiltApp built) {
+    _blueprint = built.manifest['blueprint']! as Map<String, Object?>;
+    return built;
+  }
+
+  /// The apps [text] asks to link to. A small model links whatever it is
+  /// told about, so it only hears of apps when the user brings them up.
+  List<MiniApp> _mentioned(String text) {
+    final named = <String, MiniApp>{
       for (final app in _others)
-        {
-          'id': app.id,
-          'name': app.name,
-          'description': app.description,
-          'outputs': [for (final port in app.outputs) _describe(port)],
-          'inputs': [for (final port in app.inputs) _describe(port)],
-        },
-    ];
-    return [
-      'The user\'s ${editing == null ? '' : 'other '}existing apps: '
-          '${jsonEncode(others)}',
-      if (editing != null) ...[
-        'The user wants to change this app. Keep everything they do not ask '
-            'to change, including data paths and port names, since their saved '
-            'data and links depend on them:',
-        jsonEncode(editing.manifest),
-      ],
-    ].join('\n\n');
+        if (text.contains(app.name)) app.name: app,
+    };
+    if (named.isNotEmpty || !_linkWords.hasMatch(text)) {
+      return named.values.toList();
+    }
+    return {for (final app in _others) app.name: app}.values.take(12).toList();
   }
 
-  static Map<String, Object?> _describe(Port port) =>
-      port.toJson()..removeWhere((key, _) => key == 'path' || key == 'handler');
-
-  Future<BuiltApp> _accept(Map<String, Object?> call, String comment) async {
-    final input = call['input']! as Map<String, Object?>;
-    if (call['name'] != saveToolName) {
-      throw MiniAppFormatException(['${call['name']} というツールはありません']);
+  static List<ProposedLink> _links(
+    Object? json,
+    List<MiniApp> apps,
+    MiniApp self,
+  ) {
+    final links = <ProposedLink>{};
+    for (final item in json is List ? json : const []) {
+      if (item is! Map) continue;
+      final other = apps.where((app) => app.name == item['app']).firstOrNull;
+      if (other == null) continue;
+      ProposedLink? sending() => switch (portsToConnect(self, other)) {
+        final ports? => (
+          fromApp: null,
+          output: ports.output.name,
+          toApp: other.id,
+          input: ports.input.name,
+        ),
+        null => null,
+      };
+      ProposedLink? receiving() => switch (portsToConnect(other, self)) {
+        final ports? => (
+          fromApp: other.id,
+          output: ports.output.name,
+          toApp: null,
+          input: ports.input.name,
+        ),
+        null => null,
+      };
+      // The other way round is better than no link at all.
+      final link = item['direction'] == 'receive'
+          ? receiving() ?? sending()
+          : sending() ?? receiving();
+      if (link != null) links.add(link);
     }
-    if (input.containsKey(ClaudeClient.invalidJsonKey)) {
-      throw MiniAppFormatException(['The input was not valid JSON.']);
-    }
-    final manifest = await validateManifest(input);
-    return BuiltApp(
-      comment,
-      manifest: manifest,
-      links: _links(input['links'], MiniApp(id: 'self', manifest: manifest)),
-    );
+    return links.toList();
   }
 
-  List<ProposedLink> _links(Object? json, MiniApp self) {
-    if (json == null) return const [];
-    if (json is! List) throw MiniAppFormatException(['links: リストにしてください']);
-    final apps = {for (final app in _others) app.id: app, 'self': self};
-    final links = <ProposedLink>[];
-    final problems = <String>[];
-    for (final (i, item) in json.indexed) {
-      if (item
-          case {
-            'from': final String from,
-            'output': final String output,
-            'to': final String to,
-            'input': final String input,
-          }
-          when (from == 'self') != (to == 'self')) {
-        final source = apps[from]?.output(output);
-        final target = apps[to]?.input(input);
-        if (source == null || target == null) {
-          problems.add('links[$i]: アプリまたはポートが見つかりません');
-        } else if (!canLink(source, target)) {
-          problems.add('links[$i]: 出力と入力の種類が合いません');
-        } else {
-          links.add((
-            fromApp: from == 'self' ? null : from,
-            output: output,
-            toApp: to == 'self' ? null : to,
-            input: input,
-          ));
-        }
-      } else {
-        problems.add('links[$i]: from と to のどちらか一方だけを "self" にしてください');
-      }
-    }
-    if (problems.isNotEmpty) throw MiniAppFormatException(problems);
-    return links;
+  /// Ends a request in progress, which then throws.
+  void dispose() {
+    _stopped = true;
+    _generator.stop();
   }
-
-  void dispose() => _client.close();
 }

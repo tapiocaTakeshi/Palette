@@ -31,8 +31,8 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
 
   final _input = TextEditingController();
   AppBuilder? _builder;
+  VoidCallback? _releaseModel;
   BuildProgress? _progress;
-  String _comment = '';
   String _error = '';
   BuiltApp? _built;
   MiniAppRuntime? _preview;
@@ -41,9 +41,16 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
   bool get _busy => _progress != null;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _releaseModel = PaletteScope.of(context).releaseModel;
+  }
+
+  @override
   void dispose() {
     _input.dispose();
     _builder?.dispose();
+    _releaseModel?.call();
     _preview?.dispose();
     super.dispose();
   }
@@ -69,9 +76,8 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
       );
       if (!mounted || _builder != builder) return;
       setState(() {
-        _comment = result.comment;
         _input.clear();
-        if (result is BuiltApp) _show(result);
+        _show(result);
       });
     } on Object catch (error) {
       if (!mounted || _builder != builder) return;
@@ -100,8 +106,8 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
   void _cancel() {
     _builder?.dispose();
     setState(() {
-      // A cancelled client cannot be used again. The next request starts a
-      // new conversation, from the app in the preview if there is one.
+      // A cancelled builder cannot be used again. The next one starts from the
+      // app in the preview if there is one.
       _builder = null;
       _progress = null;
     });
@@ -159,7 +165,7 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
 
   @override
   Widget build(BuildContext context) {
-    final settings = PaletteScope.of(context).settings;
+    final PaletteScope(:library, :accounts) = PaletteScope.of(context);
     final editing = widget.editing;
     return Scaffold(
       appBar: AppBar(
@@ -174,15 +180,19 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
       ),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: settings,
-          builder: (context, _) => settings.hasApiKey
+          listenable: Listenable.merge([library, accounts]),
+          builder: (context, _) =>
+              library.selected != null ||
+                  accounts.selected != null ||
+                  _busy ||
+                  _built != null
               ? Column(
                   children: [
                     Expanded(child: _body(context)),
                     _composer(context),
                   ],
                 )
-              : const _NeedsApiKey(),
+              : const _NeedsModel(),
         ),
       ),
     );
@@ -202,16 +212,15 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (progress != null)
-                _Working(progress, onCancel: _cancel)
+                _Working(
+                  progress,
+                  onDevice: PaletteScope.of(context).accounts.selected == null,
+                  onCancel: _cancel,
+                )
               else if (_error.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Text(_error, style: TextStyle(color: scheme.error)),
-                )
-              else if (_comment.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Text(_comment),
                 ),
               if (preview != null) ...[
                 if (!_busy) ..._linkChoices(context),
@@ -240,7 +249,7 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
                     ),
                   ),
                 ),
-              ] else if (!_busy && _comment.isEmpty) ...[
+              ] else if (!_busy) ...[
                 Text(
                   widget.editing == null ? 'どんなアプリがほしいですか？' : 'どこを変えますか？',
                   style: text.headlineSmall,
@@ -335,20 +344,25 @@ class _BuilderPageState extends State<BuilderPage> implements RuntimeHost {
 }
 
 class _Working extends StatelessWidget {
-  const _Working(this.progress, {required this.onCancel});
+  const _Working(
+    this.progress, {
+    required this.onDevice,
+    required this.onCancel,
+  });
 
   final BuildProgress progress;
+  final bool onDevice;
   final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
     final label = switch (progress) {
       BuildProgress(fixing: true) => '動きを確かめて、直しています',
-      BuildProgress(:final name?, :final components) when components > 0 =>
-        '「$name」を組み立てています（部品 $components 個）',
-      BuildProgress(:final components) when components > 0 =>
-        '組み立てています（部品 $components 個）',
-      _ => '考えています',
+      BuildProgress(:final name?, :final blocks) when blocks > 0 =>
+        '「$name」を組み立てています（部品 $blocks 個）',
+      BuildProgress(:final name?) => '「$name」を考えています',
+      _ when onDevice => 'AI が考えています。はじめの 1 回は時間がかかります',
+      _ => 'AI が考えています',
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -369,8 +383,8 @@ class _Working extends StatelessWidget {
   }
 }
 
-class _NeedsApiKey extends StatelessWidget {
-  const _NeedsApiKey();
+class _NeedsModel extends StatelessWidget {
+  const _NeedsModel();
 
   @override
   Widget build(BuildContext context) => Center(
@@ -379,8 +393,11 @@ class _NeedsApiKey extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'アプリを作るには、Claude の API キーが必要です。',
+          Text(
+            PaletteScope.of(context).library.supported
+                ? 'アプリを作る AI を選んでください。この端末の中だけで動く AI をダウンロードするか、'
+                      'お持ちの API キーでクラウドの AI を使えます。'
+                : 'アプリを作る AI を選んでください。ブラウザ版では、お持ちの API キーでクラウドの AI を使えます。',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
@@ -389,7 +406,7 @@ class _NeedsApiKey extends StatelessWidget {
               context,
               MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
             ),
-            child: const Text('設定を開く'),
+            child: const Text('AI を選ぶ'),
           ),
         ],
       ),

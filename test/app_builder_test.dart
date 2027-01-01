@@ -1,234 +1,157 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:palette/src/genui/app_builder.dart';
-import 'package:palette/src/genui/claude_client.dart';
+import 'package:palette/src/genui/blueprint.dart';
 import 'package:palette/src/model/mini_app.dart';
 
-import 'workspace_test.dart' show counter;
+import 'blueprint_test.dart' show blueprint, expenses, formula, value;
 
-/// The stream of a reply, with its text cut into small pieces.
-String sse(List<Map<String, Object?>> blocks, String stopReason) {
-  final out = StringBuffer();
-  void event(Map<String, Object?> data) =>
-      out.write('event: ${data['type']}\ndata: ${jsonEncode(data)}\n\n');
-  event({'type': 'message_start', 'message': <String, Object?>{}});
-  for (final (index, block) in blocks.indexed) {
-    void delta(Map<String, Object?> delta) =>
-        event({'type': 'content_block_delta', 'index': index, 'delta': delta});
-    event({
-      'type': 'content_block_start',
-      'index': index,
-      'content_block': switch (block['type']) {
-        'tool_use' => {...block, 'input': <String, Object?>{}},
-        'text' => {'type': 'text', 'text': ''},
-        'thinking' => {'type': 'thinking', 'thinking': '', 'signature': ''},
-        _ => block,
-      },
-    });
-    switch (block['type']) {
-      case 'text':
-        delta({'type': 'text_delta', 'text': block['text']});
-      case 'thinking':
-        delta({'type': 'signature_delta', 'signature': block['signature']});
-      case 'tool_use':
-        final json = block['input'] is String
-            ? block['input']! as String
-            : jsonEncode(block['input']);
-        for (var i = 0; i < json.length; i += 50) {
-          final end = i + 50 < json.length ? i + 50 : json.length;
-          delta({
-            'type': 'input_json_delta',
-            'partial_json': json.substring(i, end),
-          });
-        }
+/// Answers with [replies] in turn, a few characters at a time.
+class FakeGenerator implements TextGenerator {
+  FakeGenerator(this.replies);
+
+  final List<String> replies;
+  final List<String> prompts = [];
+  final List<String> grammars = [];
+  final List<int> attempts = [];
+  bool stopped = false;
+
+  @override
+  Stream<String> generate({
+    required String system,
+    required String prompt,
+    required String grammar,
+    int attempt = 0,
+  }) async* {
+    final reply = replies[prompts.length];
+    prompts.add(prompt);
+    grammars.add(grammar);
+    attempts.add(attempt);
+    for (var i = 0; i < reply.length; i += 20) {
+      if (stopped) return;
+      yield reply.substring(i, (i + 20).clamp(0, reply.length));
+      await Future<void>.delayed(Duration.zero);
     }
-    event({'type': 'content_block_stop', 'index': index});
   }
-  event({
-    'type': 'message_delta',
-    'delta': {'stop_reason': stopReason},
-  });
-  event({'type': 'message_stop'});
-  return '$out';
+
+  @override
+  void stop() => stopped = true;
+
+  @override
+  Future<void> release() async {}
 }
 
-Map<String, Object?> call(Object input, [String id = 'toolu_1']) => {
-  'type': 'tool_use',
-  'id': id,
-  'name': 'save_mini_app',
-  'input': input,
-};
-
 void main() {
-  late List<Map<String, Object?>> requests;
-
-  AppBuilder builder(
-    List<http.Response Function()> replies, {
-    List<MiniApp> others = const [],
-  }) {
-    requests = [];
-    final queue = replies.iterator;
-    return AppBuilder(
-      client: ClaudeClient(
-        apiKey: 'test',
-        model: 'claude-opus-5-6',
-        retryDelay: Duration.zero,
-        httpClient: MockClient((request) async {
-          requests.add(jsonDecode(request.body) as Map<String, Object?>);
-          queue.moveNext();
-          return queue.current();
-        }),
-      ),
-      systemPrompt: 'system',
-      others: others,
-    );
-  }
-
-  http.Response Function() ok(
-    List<Map<String, Object?>> blocks, [
-    String stopReason = 'tool_use',
-  ]) =>
-      () => http.Response.bytes(utf8.encode(sse(blocks, stopReason)), 200);
-
-  List<Object?> lastContent(int request) =>
-      ((requests[request]['messages']! as List).last as Map)['content'] as List;
-
-  test('builds an app with a proposed link and reports progress', () async {
-    final other = MiniApp(id: 'other', manifest: counter());
-    final progress = <BuildProgress>[];
-    final result = await builder(
-      [
-        ok([
-          {'type': 'text', 'text': 'できました。'},
-          call({
-            ...counter(),
-            'links': [
-              {'from': 'self', 'output': 'n', 'to': 'other', 'input': 'seen'},
-            ],
-          }),
-        ]),
-      ],
-      others: [other],
-    ).request('カウンター', onProgress: progress.add);
-
-    final app = result as BuiltApp;
-    expect(app.comment, 'できました。');
-    expect(app.manifest, isNot(contains('links')));
-    expect(app.links.single.toApp, 'other');
-    expect(progress.last.name, 'カウンター');
-    expect(progress.last.components, 3);
-    expect(jsonEncode(requests.single['messages']), contains('相手の回数'));
-  });
-
-  test(
-    'sends problems back, with the reply unchanged, until it is right',
-    () async {
-      final thinking = {
-        'type': 'thinking',
-        'thinking': '',
-        'signature': 'sig-1',
-      };
-      final subject = builder([
-        ok([
-          thinking,
-          call(counter({'name': ''})),
-        ]),
-        ok([call('{"name": "broken', 'toolu_2')]),
-        ok([call(counter(), 'toolu_3')]),
-        ok([
-          {'type': 'text', 'text': 'どういたしまして。'},
-        ], 'end_turn'),
-      ]);
-      expect(await subject.request('カウンター'), isA<BuiltApp>());
-      expect(requests, hasLength(3));
-      final history = requests[1]['messages']! as List;
-      expect(((history[1] as Map)['content'] as List).first, thinking);
-      expect(
-        lastContent(1).single,
-        allOf(
-          containsPair('is_error', true),
-          containsPair('tool_use_id', 'toolu_1'),
-          containsPair('content', contains('name')),
-        ),
-      );
-
-      // The accepted call is answered along with the next request, and the
-      // history before it is the same as ever.
-      final answer = await subject.request('ありがとう');
-      expect(answer.comment, 'どういたしまして。');
-      expect(lastContent(3).first, containsPair('tool_use_id', 'toolu_3'));
-      final before = requests[2]['messages']! as List;
-      final after = requests[3]['messages']! as List;
-      expect(after.sublist(0, before.length), before);
-    },
+  final good = blueprint(
+    name: 'おやつ',
+    lists: [expenses],
+    screen: [
+      {'block': 'form', 'of': 'expenses'},
+      {'block': 'list', 'of': 'expenses'},
+    ],
+  );
+  final bad = blueprint(
+    name: 'おやつ',
+    lists: [expenses],
+    formulas: [formula('total', 'sum(expenses, cost)')],
+  );
+  final budget = MiniApp(
+    id: 'budget',
+    manifest: compileBlueprint(blueprint(name: '家計簿', lists: [expenses]))
+        .manifest,
   );
 
-  test('a failed request leaves the conversation as it was', () async {
-    final subject = builder([
-      () => http.Response('{"error": {"message": "bad"}}', 401),
-      ok([call(counter())]),
-    ]);
-    await expectLater(
-      subject.request('一回目'),
-      throwsA(
-        isA<ClaudeException>().having(
-          (e) => e.message,
-          'message',
-          contains('キー'),
-        ),
-      ),
-    );
-    await subject.request('二回目');
-    expect(requests.last['messages'], hasLength(1));
-    expect(jsonEncode(requests.last), isNot(contains('一回目')));
+  AppBuilder builder(FakeGenerator generator, {MiniApp? editing}) => AppBuilder(
+    generator: generator,
+    systemPrompt: 'system',
+    others: [budget],
+    editing: editing,
+  );
+
+  test('builds an app and reports progress', () async {
+    final generator = FakeGenerator([jsonEncode(good)]);
+    final progress = <BuildProgress>[];
+    final app = await builder(generator)
+        .request('おやつを記録したい', onProgress: progress.add);
+    expect(app.manifest['name'], 'おやつ');
+    expect(app.manifest['blueprint'], good);
+    expect(app.links, isEmpty);
+    expect(progress.last.name, 'おやつ');
+    expect(progress.last.blocks, 2);
+    // The model does not hear of apps the user did not bring up.
+    expect(generator.prompts.single, isNot(contains('links')));
+    expect(generator.grammars.single, isNot(contains('家計簿')));
   });
 
-  test('retries when overloaded, and gives up on a cut-off stream', () async {
-    final subject = builder([
-      () => http.Response('', 529),
-      ok([call(counter())]),
-      () => http.Response('data: {"type":"message_start"}\n\n', 200),
-    ]);
-    expect(await subject.request('a'), isA<BuiltApp>());
-    await expectLater(subject.request('b'), throwsA(isA<ClaudeException>()));
-  });
-
-  test('does not run a tool call that was cut short or refused', () async {
-    for (final reason in ['max_tokens', 'refusal']) {
-      final subject = builder([
-        ok([call(counter())], reason),
+  test('links to the app the user names, whichever way fits', () async {
+    for (final direction in ['send', 'receive']) {
+      final generator = FakeGenerator([
+        jsonEncode({
+          ...good,
+          'links': [
+            {'app': '家計簿', 'direction': direction},
+          ],
+        }),
       ]);
-      await expectLater(subject.request('a'), throwsA(isA<ClaudeException>()));
+      final app = await builder(generator).request('おやつを記録。家計簿とつないで');
+      expect(generator.grammars.single, contains('家計簿'));
+      expect(app.manifest['blueprint'], isNot(contains('links')));
+      final link = app.links.single;
+      expect(
+        direction == 'send'
+            ? (link.fromApp, link.toApp)
+            : (link.toApp, link.fromApp),
+        (null, 'budget'),
+      );
+      expect((link.output, link.input), ('expenses_added', 'expenses_add'));
     }
   });
 
-  test(
-    'after a fallback, drops what the first model left unfinished',
-    () async {
-      final subject = builder([
-        ok([
-          {'type': 'thinking', 'thinking': '', 'signature': 'old'},
-          call(counter({'name': '古い'}), 'toolu_old'),
-          {
-            'type': 'fallback',
-            'from': {'model': 'a'},
-            'to': {'model': 'b'},
-          },
-          call(counter(), 'toolu_new'),
-        ]),
-        ok([
-          {'type': 'text', 'text': 'はい'},
-        ], 'end_turn'),
-      ]);
-      final result = await subject.request('a') as BuiltApp;
-      expect(result.manifest['name'], 'カウンター');
-      await subject.request('b');
-      final sent = jsonEncode(requests.last['messages']);
-      expect(sent, isNot(contains('toolu_old')));
-      expect(sent, contains('fallback'));
-    },
-  );
+  test('sends mistakes back once', () async {
+    final generator = FakeGenerator([jsonEncode(bad), jsonEncode(good)]);
+    final app = await builder(generator).request('おやつ');
+    expect(generator.attempts, [0, 1]);
+    expect(generator.prompts.last, contains('formula total'));
+    expect(app.manifest['blueprint'], good);
+  });
+
+  test('uses what makes sense when the mistakes stay', () async {
+    final generator = FakeGenerator([jsonEncode(bad), jsonEncode(bad)]);
+    final app = await builder(generator).request('おやつ');
+    expect(app.manifest['computed'], isNot(contains('/total')));
+    expect(app.manifest['name'], 'おやつ');
+  });
+
+  test('gives up when every reply is cut off', () async {
+    final cut = jsonEncode(good).substring(0, 80);
+    await expectLater(
+      builder(FakeGenerator([cut, cut])).request('おやつ'),
+      throwsA(isA<BuildException>()),
+    );
+  });
+
+  test('a change starts from the app as it is', () async {
+    final app = MiniApp(id: 'a', manifest: compileBlueprint(good).manifest);
+    final changed = blueprint(values: [value('limit', 'number')]);
+    final generator = FakeGenerator([jsonEncode(changed), jsonEncode(good)]);
+    final subject = builder(generator, editing: app);
+    await subject.request('上限をつけて');
+    await subject.request('もとに戻して');
+    expect(generator.prompts.first, contains(jsonEncode(good)));
+    expect(generator.prompts.last, contains(jsonEncode(changed)));
+  });
+
+  test('a cancelled request throws and stops the model', () async {
+    final generator = FakeGenerator([jsonEncode(good)]);
+    final subject = builder(generator);
+    final result = subject.request(
+      'おやつ',
+      onProgress: (progress) {
+        if (progress.name != null) subject.dispose();
+      },
+    );
+    await expectLater(result, throwsA(isA<BuildException>()));
+    expect(generator.stopped, isTrue);
+  });
 }

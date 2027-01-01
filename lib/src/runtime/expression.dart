@@ -123,6 +123,7 @@ const Map<String, String> expressionFunctions = {
   'time': "time() → '09:05'",
   'addDays': "addDays('2026-01-31', 1) → '2026-02-01'",
   'daysBetween': 'daysBetween(dateA, dateB) → B minus A in days',
+  'month': "month('2026-01-31') → '2026-01'",
   'weekday': 'weekday(date) → 1 Monday .. 7 Sunday',
 };
 
@@ -412,6 +413,7 @@ class _Call extends _Node {
     'time': (0, 0),
     'addDays': (2, 2),
     'daysBetween': (2, 2),
+    'month': (1, 1),
     'weekday': (1, 1),
   };
 
@@ -602,6 +604,8 @@ class _Call extends _Node {
         return _isoDate(
           DateTime(date.year, date.month, date.day + numberArg(1).toInt()),
         );
+      case 'month':
+        return _isoDate(dateArg(0)).substring(0, 7);
       case 'daysBetween':
         final a = dateArg(0);
         final b = dateArg(1);

@@ -38,9 +38,11 @@ dependencies:
   a2ui_flutter: ^0.8.0
   a2ui_core: ^0.12.0
   json_schema_builder: ^0.1.7
-  http: ^1.7.0
-  shared_preferences: ^2.5.6
   flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  llamadart: ^0.39.0
+  llamadart_llama_cpp_flutter: ^0.39.0
+  shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
   uuid: ^4.7.0
 
@@ -54,6 +56,18 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+
+# llama.cpp is all the app needs to run GGUF models. On iOS the companion
+# package above brings it.
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes: [llama_cpp]
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            backends: [vulkan]
+            cpu_profile: compact
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

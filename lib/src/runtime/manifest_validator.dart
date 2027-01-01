@@ -2,19 +2,10 @@ import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
 
 import '../genui/palette_catalog.dart';
+import '../model/looks.dart';
 import '../model/mini_app.dart';
 import 'expression.dart';
 import 'mini_app_runtime.dart';
-
-/// Icons and colours an app can choose from.
-const List<String> appIcons = [
-  'apps', 'cart', 'wallet', 'timer', 'chart', 'check', 'calendar', 'book', //
-  'food', 'fitness', 'heart', 'travel', 'music', 'idea', 'home', 'work',
-  'pet', 'game', 'weather', 'people', 'note', 'calculator', 'water', 'sleep',
-];
-const List<String> appColors = [
-  'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', //
-];
 
 /// Checks that [manifest] is a mini app Palette can run, and returns it in
 /// normal form.
@@ -42,7 +33,7 @@ Future<Map<String, Object?>> validateManifest(Object? manifest) async {
 
 const _keys = {
   'name', 'description', 'icon', 'color', 'components', 'data', //
-  'computed', 'handlers', 'timers', 'outputs', 'inputs',
+  'computed', 'handlers', 'timers', 'outputs', 'inputs', 'blueprint',
 };
 
 /// The keys of each step, by the one that names it. A `?` marks those that
