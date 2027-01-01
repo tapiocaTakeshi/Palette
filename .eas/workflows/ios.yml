@@ -33,10 +33,10 @@ jobs:
           target_names: ${{ steps.credentials.outputs.target_names }}
       - name: Write the export options
         run: |
-          # The step above has written the profile into the Xcode project.
-          settings=$(xcodebuild -showBuildSettings -project ios/Runner.xcodeproj -target Runner -configuration Release)
-          setting() { awk -F ' = ' -v key="$1" '{ name = $1; gsub(/ /, "", name) } name == key { print $2; exit }' <<< "$settings"; }
-          bundle=$(setting PRODUCT_BUNDLE_IDENTIFIER)
+          # The steps above have written the profile and the team into the Xcode
+          # project. xcodebuild can't read it before Flutter has been run.
+          setting() { sed -n "s/^[[:space:]]*$1 = \"*\([^\";]*\)\"*;.*/\1/p" ios/Runner.xcodeproj/project.pbxproj | sort -u; }
+          bundle=$(node -p "require('./app.json').expo.ios.bundleIdentifier")
           profile=$(setting PROVISIONING_PROFILE_SPECIFIER)
           team=$(setting DEVELOPMENT_TEAM)
           test -n "$bundle" && test -n "$profile" && test -n "$team"
