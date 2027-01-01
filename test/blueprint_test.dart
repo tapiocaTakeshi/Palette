@@ -230,6 +230,29 @@ void main() {
     expect(app.state['timer__running'], false);
   });
 
+  test('the newest record counts, also while there is none', () async {
+    final (app, problems) = await run(
+      blueprint(
+        values: [value('goal', 'number', start: '60')],
+        lists: [
+          {
+            'name': 'weights',
+            'label': '体重',
+            'fields': [value('weight', 'number')],
+          },
+        ],
+        formulas: [formula('left', 'last(weights).weight - goal')],
+      ),
+    );
+    expect(problems, isEmpty);
+    expect(app.state['left'], isNotNull);
+    for (final weight in ['70', '68.5']) {
+      app.data.set('/weights__form/weight', weight);
+      app.handle('weights__submit', {});
+    }
+    expect(app.state['left'], 8.5);
+  });
+
   test('charts count per choice and add up per day', () async {
     final (app, problems) = await run(
       blueprint(

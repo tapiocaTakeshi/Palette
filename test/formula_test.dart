@@ -38,6 +38,7 @@ void main() {
     ("find(items, kind == 'b').price", 4),
     ('average(items, price)', 3),
     ('sum(items, sum(filter(others, date == parent.date), size))', 5),
+    ('goal - last(items).price', 6),
     ("total > 5 ? 'many' : 'few'", 'many'),
   ]) {
     test(formula, () => expect(run(formula), expected));

@@ -18,6 +18,7 @@ formulas: read-only results that update by themselves. Use names of values, list
   sum(list, field) avg(list, field) max(list, field) min(list, field) count(list) count(list, condition) filter(list, condition) find(list, condition).field
   round(x, digits) floor(x) ceil(x) abs(x) random() today()
   Today's total: sum(filter(list, date == today()), field)
+  Newest record: last(list).field
   This month: count(list, month(date) == month(today()))
   Not done yet: count(list, !done)
   Percent: round(a / b * 100)
@@ -30,7 +31,7 @@ screen: the blocks from top to bottom. Most important result first.
   form: fields to add a record to a list.
   list: the records of a list, each with a delete button, and a checkbox if there is a yesno field.
   chart: bars per "by", which is date or a text or choice field. "value" is a number field, or count.
-  timer: a countdown with start and reset. "of": a number value with the minutes. "to": the list that gets a record when it ends, or "".
+  timer: a countdown with start and reset. "of": a number value with the minutes. "to": the list that gets a record when it ends, or "". It brings its own buttons, so add none for it.
   button: "do" is one of
     set: gives the value named in "to" the result of the formula "value".
     add: adds a record to the list in "to", with formulas in "with".
